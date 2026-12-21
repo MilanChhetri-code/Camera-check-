@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QR Camera & Hosting Test</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#192630;--line:#30424e;--text:#edf4f7;--muted:#a9bac4;--accent:#42c6a5;--bad:#ff7777;--warn:#ffd27a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;padding:22px 14px}
+main{max-width:720px;margin:auto}h1{font-size:23px;margin:0 0 6px}p{color:var(--muted);margin:5px 0 16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin:13px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.item{background:#101b23;border:1px solid var(--line);padding:11px;border-radius:10px;min-width:0}
+.k{font-size:12px;color:var(--muted)}.v{font-weight:650;overflow-wrap:anywhere}
+button{border:0;border-radius:10px;padding:12px 15px;font-weight:700;background:var(--accent);color:#09231d;cursor:pointer;margin:5px 5px 5px 0}
+button.secondary{background:#30424e;color:var(--text)}button:disabled{opacity:.55;cursor:not-allowed}
+#reader{width:100%;overflow:hidden;border-radius:10px}#reader video{border-radius:8px}
+.status{padding:10px 12px;border-radius:9px;background:#101b23;border:1px solid var(--line);overflow-wrap:anywhere}
+.good{color:var(--accent)}.bad{color:var(--bad)}.warn{color:var(--warn)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101b23;padding:12px;border-radius:9px;color:#d6e3e9;font-size:12px}
+small{color:var(--muted)}@media(max-width:480px){.grid{grid-template-columns:1fr 1fr}body{padding:16px 11px}}
+</style>
+</head>
+<body>
+<main>
+  <h1>QR Camera & Hosting Test</h1>
+  <p>Upload this exact same HTML file to Vercel and your hosting. Open both using HTTPS on the same phone and browser.</p>
+
+  <section class="panel">
+    <h2 style="font-size:17px;margin:0 0 12px">1. Browser & security checks</h2>
+    <div class="grid">
+      <div class="item"><div class="k">Page URL</div><div class="v" id="url">Checking…</div></div>
+      <div class="item"><div class="k">HTTPS / Secure context</div><div class="v" id="secure">Checking…</div></div>
+      <div class="item"><div class="k">Camera API available</div><div class="v" id="api">Checking…</div></div>
+      <div class="item"><div class="k">Camera permission</div><div class="v" id="permission">Checking…</div></div>
+      <div class="item"><div class="k">Scanner library</div><div class="v" id="library">Checking…</div></div>
+      <div class="item"><div class="k">Browser</div><div class="v" id="browser">Checking…</div></div>
+    </div>
+    <p style="margin:12px 0 0"><small>Permission status may show “unsupported” on browsers that do not expose the Permissions API.</small></p>
+  </section>
+
+  <section class="panel">
+    <h2 style="font-size:17px;margin:0 0 8px">2. Start camera and scan</h2>
+    <p>Tap the button once. If Chrome asks for permission, choose Allow.</p>
+    <button id="start">Start camera / Scan QR</button>
+    <button class="secondary" id="stop" disabled>Stop camera</button>
+    <div id="reader"></div>
+    <div class="status" id="cameraStatus" aria-live="polite">Camera has not been requested yet.</div>
+    <div style="margin-top:12px"><div class="k">Scan result</div><pre id="result">No QR scanned yet.</pre></div>
+  </section>
+
+  <section class="panel">
+    <h2 style="font-size:17px;margin:0 0 8px">3. Response headers (optional)</h2>
+    <p>This page cannot reliably read every server response header. Use the browser's site/security inspection or an external header checker to verify <b>Permissions-Policy</b>.</p>
+    <div class="status">Look for: <code>Permissions-Policy: camera=()</code><br>If present, it can block camera access even when the page uses HTTPS.</div>
+  </section>
+
+  <section class="panel">
+    <h2 style="font-size:17px;margin:0 0 8px">4. Test report</h2>
+    <p>Copy the report from each hosting and compare them.</p>
+    <button id="copy">Copy test report</button>
+    <pre id="report">Preparing report…</pre>
+  </section>
+  <p><small>Privacy: this test does not upload scan results to a server. The QR scanning library is loaded from a public CDN; internet access is required for the library.</small></p>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  let scanner = null, busy = false, lastError = "", scanValue = "";
+  const ua = navigator.userAgent || "Unknown";
+  const browser = /Edg\//.test(ua) ? "Microsoft Edge" : /Chrome\//.test(ua) ? "Chrome" : /Firefox\//.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "Other / unknown";
+  $("url").textContent = location.origin + location.pathname;
+  $("secure").innerHTML = window.isSecureContext ? '<span class="good">Yes</span>' : '<span class="bad">No</span>';
+  $("api").innerHTML = navigator.mediaDevices && navigator.mediaDevices.getUserMedia ? '<span class="good">Available</span>' : '<span class="bad">Unavailable</span>';
+  $("browser").textContent = browser;
+  $("library").innerHTML = typeof Html5Qrcode !== "undefined" ? '<span class="good">Loaded</span>' : '<span class="bad">Not loaded</span>';
+
+  async function permissionCheck() {
+    try {
+      if (!navigator.permissions || !navigator.permissions.query) throw new Error("unsupported");
+      const p = await navigator.permissions.query({name:"camera"});
+      $("permission").textContent = p.state;
+      p.onchange = () => { $("permission").textContent = p.state; updateReport(); };
+    } catch (_) { $("permission").textContent = "unsupported / unavailable"; }
+    updateReport();
+  }
+  function reportText() {
+    return [
+      "QR CAMERA & HOSTING TEST",
+      "URL: " + location.href,
+      "Origin: " + location.origin,
+      "Secure context: " + window.isSecureContext,
+      "Camera API: " + !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia),
+      "Camera permission: " + $("permission").textContent,
+      "Scanner library: " + (typeof Html5Qrcode !== "undefined" ? "loaded" : "not loaded"),
+      "Browser: " + browser,
+      "User agent: " + ua,
+      "Camera test: " + $("cameraStatus").textContent,
+      "Last error: " + (lastError || "none"),
+      "QR scan result: " + (scanValue || "none"),
+      "Note: Check response header Permissions-Policy for camera=()."
+    ].join("\n");
+  }
+  function updateReport(){ $("report").textContent = reportText(); }
+  function showStatus(message, kind="") {
+    $("cameraStatus").textContent = message;
+    $("cameraStatus").className = "status " + kind;
+    updateReport();
+  }
+  function explainError(err) {
+    const name = err && err.name ? err.name : "UnknownError";
+    const message = err && err.message ? err.message : String(err || "No error details");
+    lastError = name + ": " + message;
+    let hint = "";
+    if (name === "NotAllowedError" || name === "PermissionDeniedError") hint = " Browser denied or blocked the camera request. Check site permission and server Permissions-Policy header.";
+    else if (name === "NotFoundError" || name === "DevicesNotFoundError") hint = " No camera device was found.";
+    else if (name === "NotReadableError" || name === "TrackStartError") hint = " Camera may be busy or unavailable to this page.";
+    else if (name === "OverconstrainedError") hint = " Requested camera settings are not supported.";
+    else if (!window.isSecureContext) hint = " Camera access generally requires HTTPS (or localhost).";
+    showStatus(name + ": " + message + hint, "bad");
+  }
+  async function start() {
+    if (busy || scanner) return;
+    busy = true; $("start").disabled = true;
+    lastError = ""; scanValue = "";
+    $("result").textContent = "Waiting for a QR code…";
+    showStatus("Requesting camera permission…");
+    try {
+      if (!window.isSecureContext) throw new Error("This page is not a secure context. Open it using HTTPS.");
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error("Camera API is unavailable in this browser/context.");
+      if (typeof Html5Qrcode === "undefined") throw new Error("Scanner library did not load. Check internet/CDN access.");
+      scanner = new Html5Qrcode("reader");
+      await scanner.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: { width: 240, height: 240 }, aspectRatio: 1.0 },
+        decoded => {
+          scanValue = decoded;
+          $("result").textContent = decoded;
+          showStatus("QR code scanned successfully.", "good");
+        },
+        () => {}
+      );
+      $("stop").disabled = false;
+      showStatus("Camera started successfully. Point it at a QR code.", "good");
+      await permissionCheck();
+    } catch (err) {
+      explainError(err);
+      if (scanner) {
+        try { await scanner.clear(); } catch (_) {}
+        scanner = null;
+      }
+    } finally {
+      busy = false; $("start").disabled = false; updateReport();
+    }
+  }
+  async function stop() {
+    if (!scanner || busy) return;
+    busy = true; $("stop").disabled = true;
+    try {
+      await scanner.stop();
+      await scanner.clear();
+      scanner = null;
+      showStatus("Camera stopped.", "good");
+    } catch (err) { explainError(err); }
+    finally { busy = false; $("stop").disabled = true; updateReport(); }
+  }
+  $("start").addEventListener("click", start);
+  $("stop").addEventListener("click", stop);
+  $("copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(reportText());
+      $("copy").textContent = "Copied!";
+      setTimeout(() => $("copy").textContent = "Copy test report", 1600);
+    } catch (_) {
+      $("report").textContent = reportText() + "\n\nClipboard unavailable: select and copy this text manually.";
+    }
+  });
+  permissionCheck();
+  updateReport();
+})();
+</script>
+</body>
+</html>
